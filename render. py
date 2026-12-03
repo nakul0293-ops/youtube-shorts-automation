@@ -1,0 +1,71 @@
+import asyncio, base64, os, random, subprocess, requests, edge_tts, json, re
+
+ROW = os.environ["ROW_ID"]
+CAT = os.environ["CATEGORY"]
+TEXT = base64.b64decode(os.environ["TTS_TEXT_B64"]).decode("utf-8")
+KEY = os.environ["PEXELS_API_KEY"]
+VOICE = "hi-IN-MadhurNeural"
+QUERY = {
+    "AI & Technology": "technology futuristic", "Money & Business": "business city finance",
+    "History & Mystery": "ancient ruins mystery", "Interesting Facts": "nature curious",
+    "Motivation": "sunrise mountain running", "Science & Space": "galaxy space stars",
+}.get(CAT, "abstract background")
+os.makedirs("out", exist_ok=True)
+
+
+async def tts():
+    sub = edge_tts.SubMaker()
+    c = edge_tts.Communicate(TEXT, VOICE)
+    with open("out/voice.mp3", "wb") as f:
+        async for ch in c.stream():
+            if ch["type"] == "audio":
+                f.write(ch["data"])
+            elif ch["type"] == "WordBoundary":
+                sub.feed(ch)
+    return sub
+
+
+sub = asyncio.run(tts())
+try:
+    srt = sub.get_srt()
+except Exception:
+    srt = ""
+open("out/subs.srt", "w", encoding="utf-8").write(srt)
+
+dur = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", "out/voice.mp3"]))
+
+# Pexels portrait clips
+r = requests.get("https://api.pexels.com/videos/search", headers={"Authorization": KEY},
+                 params={"query": QUERY, "orientation": "portrait", "per_page": 15}, timeout=30).json()
+urls, total = [], 0
+vids = r.get("videos", [])
+random.shuffle(vids)
+for v in vids:
+    files = [f for f in v["video_files"] if f.get("height", 0) >= 1280 and f.get("width", 0) < f.get("height", 0)]
+    if not files:
+        continue
+    f = sorted(files, key=lambda x: x["height"])[0]
+    urls.append(f["link"]); total += v.get("duration", 5)
+    if total >= dur + 2:
+        break
+clips = []
+for i, u in enumerate(urls):
+    p = f"out/c{i}.mp4"
+    open(p, "wb").write(requests.get(u, timeout=120).content)
+    n = f"out/n{i}.mp4"
+    subprocess.check_call(["ffmpeg", "-y", "-i", p, "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30", "-an", "-t", "6", n])
+    clips.append(n)
+open("out/list.txt", "w").write("".join(f"file 'n{i}.mp4'\n" for i in range(len(clips))))
+subprocess.check_call(["ffmpeg", "-y", "-stream_loop", "-1", "-f", "concat", "-safe", "0", "-i", "out/list.txt", "-t", str(dur), "-c", "copy", "out/bg.mp4"])
+
+# optional free music: put royalty-free tracks in ./music/*.mp3
+music = [f"music/{m}" for m in os.listdir("music")] if os.path.isdir("music") else []
+style = "FontName=Noto Sans Devanagari,FontSize=14,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=3,Alignment=2,MarginV=300"
+vf = f"subtitles=out/subs.srt:force_style='{style}'" if srt.strip() else "null"
+cmd = ["ffmpeg", "-y", "-i", "out/bg.mp4", "-i", "out/voice.mp3"]
+if music:
+    cmd += ["-stream_loop", "-1", "-i", random.choice(music), "-filter_complex", f"[0:v]{vf}[v];[2:a]volume=0.12[m];[1:a][m]amix=inputs=2:duration=first[a]", "-map", "[v]", "-map", "[a]"]
+else:
+    cmd += ["-filter_complex", f"[0:v]{vf}[v]", "-map", "[v]", "-map", "1:a"]
+cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", "out/short.mp4"]
+subprocess.check_call(cmd)
