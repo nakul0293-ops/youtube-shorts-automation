@@ -1,0 +1,46 @@
+name: Render Short
+on:
+  workflow_dispatch:
+    inputs:
+      row_id:
+        required: true
+      category:
+        required: true
+      title:
+        required: true
+      tts_text_b64:
+        description: base64 of the Hinglish voice text
+        required: true
+      callback_url:
+        required: true
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-core && pip install edge-tts requests
+      - name: Render
+        env:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          ROW_ID: ${{ inputs.row_id }}
+          CATEGORY: ${{ inputs.category }}
+          TTS_TEXT_B64: ${{ inputs.tts_text_b64 }}
+        run: python render.py
+      - name: Publish video as release asset
+        id: rel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="short-${{ inputs.row_id }}-${{ github.run_id }}"
+          gh release create "$TAG" out/short.mp4 --title "$TAG" --notes "row ${{ inputs.row_id }}"
+          echo "url=https://github.com/${{ github.repository }}/releases/download/$TAG/short.mp4" >> $GITHUB_OUTPUT
+      - name: Notify n8n
+        env:
+          CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
+        run: |
+          curl -sS -X POST "${{ inputs.callback_url }}" -H "Content-Type: application/json" -H "X-Callback-Secret: $CALLBACK_SECRET" -d "{\"row_id\": ${{ inputs.row_id }}, \"video_url\": \"${{ steps.rel.outputs.url }}\", \"status\": \"video_ready\"}"
+          
