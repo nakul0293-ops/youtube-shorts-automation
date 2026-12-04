@@ -28,6 +28,7 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           ROW_ID: ${{ inputs.row_id }}
           CATEGORY: ${{ inputs.category }}
+          TITLE: ${{ inputs.title }}
           TTS_TEXT_B64: ${{ inputs.tts_text_b64 }}
         run: python render.py
       - name: Publish video as release asset
