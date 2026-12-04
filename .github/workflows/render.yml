@@ -25,7 +25,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-core && pip install edge-tts requests
       - name: Render
         env:
-          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           ROW_ID: ${{ inputs.row_id }}
           CATEGORY: ${{ inputs.category }}
           TTS_TEXT_B64: ${{ inputs.tts_text_b64 }}
